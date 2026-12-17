@@ -6859,7 +6859,11 @@
     "game": "Dragon Age: Inquisition",
     "titleId": "CUSA00503",
     "version": "01.12",
-    "author": "d01v"
+    "author": "d01v",
+    "supported": true,
+    "jsonReaderVersion": 2,
+    "modCount": 38,
+    "entryCount": 39
   },
   "hen/json/CUSA00540_01.00_bd571e0b.json": {
     "sha256": "064e70c0d9003d55addfb84753f117aefc5ab9646c2c0d5123466c8ee2839d84",
@@ -13990,7 +13994,10 @@
     "supported": true,
     "jsonReaderVersion": 2,
     "modCount": 12,
-    "entryCount": 13
+    "entryCount": 13,
+    "unavailableMods": [
+      5
+    ]
   },
   "hen/json/CUSA07211_01.01_012a89d6.json": {
     "sha256": "eee3d1d794f3959135b8623e07e4e99854a73e93305ac528b5d4f315f1150d86",
@@ -14001,7 +14008,10 @@
     "supported": true,
     "jsonReaderVersion": 2,
     "modCount": 12,
-    "entryCount": 13
+    "entryCount": 13,
+    "unavailableMods": [
+      5
+    ]
   },
   "hen/json/CUSA07211_01.01_970362d9.json": {
     "sha256": "82fa3dafb4f39ee9483673e8d2746522c9058b452ec64219e919039a38de9a32",
