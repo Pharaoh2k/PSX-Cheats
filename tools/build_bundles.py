@@ -9,7 +9,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 import zipfile
-from bundle_format import LOADABLE, MAX_PACK_BYTES, MAX_TRAINER_BYTES, build, safe_path
+from bundle_format import LOADABLE, MAX_PACK_BYTES, MAX_TRAINER_BYTES, build, load_metadata, safe_path
 
 HEN_REPOSITORY = 'TeeKay87/HEN-Cheats-Collection'
 HEN_FOLDER = 'cheats'
@@ -141,8 +141,7 @@ def main():
     covers = [path for path in (repo / 'Covers').rglob('*') if path.is_file()]
     if any(path.is_symlink() or path.suffix.lower() not in ('.jpg', '.jpeg', '.png') for path in covers):
         raise ValueError('Covers must contain only regular JPEG or PNG files')
-    metadata = repo / 'metadata.json'
-    overrides = json.loads(metadata.read_bytes()) if metadata.exists() else {}
+    overrides = load_metadata(repo)
     sources = [{'id': 'shnext', 'repo': 'Pharaoh2k/PSX-Cheats', 'commit': commit, 'folder': 'ShnExt'},
                {'id': 'hen', 'repo': HEN_REPOSITORY, 'commit': hen_commit, 'folder': HEN_FOLDER},
                {'id': 'sony-snapshot', 'repo': 'Pharaoh2k/PSX-Cheats', 'commit': commit, 'folder': 'Covers'}]
@@ -150,6 +149,7 @@ def main():
     print(json.dumps({'releaseTag': manifest['releaseTag'], 'trainerCount': report['trainerCount'], 'coverCount': report['coverCount'],
                       'packCount': len(manifest['packs']), 'packBytes': report['packBytes'], 'aliases': len(report['aliases']),
                       'excludedUnsupported': len(report['excluded']),
+                      'partialTrainerCount': report['partialTrainerCount'], 'unavailableModCount': report['unavailableModCount'],
                       'missingCoverTitleIds': len(report['missingCoverTitleIds'])}), flush=True)
 
 

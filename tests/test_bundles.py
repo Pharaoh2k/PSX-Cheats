@@ -68,10 +68,85 @@ class BundleTests(unittest.TestCase):
         override['shnext/' + self.name]['sha256'] = '0' * 64
         self.assertEqual('Example', self.fixture(overrides=override)[1]['entries'][0]['game'])
 
+    def json_fixture(self):
+        name = 'json/CUSA12345_01.00.json'
+        data = b'{"master":{"memory":[{}]},"mods":[{"memory":[{},{}]}]}'
+        record = {'sha256': sha256(data), 'jsonReaderVersion': 2, 'supported': True, 'modCount': 2, 'entryCount': 3}
+        return name, data, record
+
+    def test_json_requires_current_hash_and_complete_reader_result(self):
+        name, data, record = self.json_fixture()
+        for change in ({'supported': 1}, {'sha256': '0' * 64}, {'jsonReaderVersion': 1}, {'jsonReaderVersion': 2.0},
+                       {'modCount': 1}, {'entryCount': 2}, {'entryCount': 4}, {'entryCount': 0}, {'entryCount': 3.0}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'JSON validation'):
+                self.fixture({'hen': {name: data}}, overrides={'hen/' + name: {**record, **change}})
+        for key in record:
+            incomplete = {field: value for field, value in record.items() if field != key}
+            with self.subTest(missing=key), self.assertRaisesRegex(ValueError, 'JSON validation'):
+                self.fixture({'hen': {name: data}}, overrides={'hen/' + name: incomplete})
+        self.assertFalse((self.output / 'manifest.json').exists())
+
+    def test_json_empty_mod_cannot_be_counted_as_valid(self):
+        name, _, record = self.json_fixture()
+        data = b'{"mods":[{"memory":[]},{"memory":[{},{},{}]}]}'
+        with self.assertRaisesRegex(ValueError, 'JSON validation'):
+            self.fixture({'hen': {name: data}}, overrides={'hen/' + name: {**record, 'sha256': sha256(data)}})
+
+    def test_json_whole_mod_omission_preserves_usable_mods_and_source_bytes(self):
+        name, _, record = self.json_fixture()
+        data = b'{"master":{"memory":[{}]},"mods":[{"memory":[]},{"memory":[{}]},{"memory":[{},{}]}]}'
+        record.update(sha256=sha256(data), modCount=4, entryCount=4, unavailableMods=[0, 2])
+        manifest, _, report = self.fixture({'hen': {name: data}}, overrides={'hen/' + name: record})
+        self.assertEqual((1, 2), (report['partialTrainerCount'], report['unavailableModCount']))
+        self.assertEqual([], report['excluded'])
+        with zipfile.ZipFile(self.output / manifest['packs'][0]['file']) as archive:
+            self.assertEqual(data, archive.read(name))
+        for unavailable in ([0, 0], [-1, 0], [0, 3], [0, True], [0, 1.0], [0, 1, 2], [2], None):
+            with self.subTest(unavailable=unavailable), self.assertRaisesRegex(ValueError, 'JSON validation'):
+                self.fixture({'hen': {name: data}}, overrides={'hen/' + name: {**record, 'unavailableMods': unavailable}})
+
+    def test_json_cannot_skip_a_malformed_master(self):
+        name, _, record = self.json_fixture()
+        data = b'{"master":{"memory":[]},"mods":[{"memory":[{}]},{"memory":[{}]}]}'
+        record.update(sha256=sha256(data), modCount=3, entryCount=2, unavailableMods=[0])
+        with self.assertRaisesRegex(ValueError, 'JSON validation'):
+            self.fixture({'hen': {name: data}}, overrides={'hen/' + name: record})
+
+    def test_json_alias_needs_its_own_validation(self):
+        name, data, record = self.json_fixture()
+        with self.assertRaisesRegex(ValueError, 'JSON validation'):
+            self.fixture({'hen': {name: data, 'json/CUSA12345_01.00_alt.JSON': data}}, overrides={'hen/' + name: record})
+
+    def test_json_known_unsupported_exclusion_expires_on_change(self):
+        name, data, record = self.json_fixture()
+        records = {'hen/' + name: {'sha256': record['sha256'], 'supported': False, 'jsonReaderVersion': 2, 'reason': 'No usable mods'}}
+        _, catalogue, report = self.fixture({'hen': {name: data}}, overrides=records)
+        self.assertEqual([], catalogue['entries'])
+        self.assertEqual('No usable mods', report['excluded'][0]['reason'])
+        with self.assertRaisesRegex(ValueError, 'JSON validation'):
+            self.fixture({'hen': {name: data + b' '}}, overrides=records)
+        records['hen/' + name]['jsonReaderVersion'] = 1
+        with self.assertRaisesRegex(ValueError, 'JSON validation'):
+            self.fixture({'hen': {name: data}}, overrides=records)
+
+    def test_publish_rechecks_json_in_prebuilt_packs(self):
+        name, data, record = self.json_fixture()
+        records = {'hen/' + name: record}
+        manifest, _, report = self.fixture({'hen': {name: data}}, overrides=records)
+        self.assertEqual([], report['excluded'])
+        with zipfile.ZipFile(self.output / manifest['packs'][0]['file']) as archive:
+            self.assertEqual(data, archive.read(name))
+        with patch('publish_bundles.load_metadata', return_value=records):
+            checked_assets(self.output)
+            record['entryCount'] -= 1
+            with self.assertRaisesRegex(ValueError, 'JSON validation'):
+                checked_assets(self.output)
+
     def test_legacy_sony_ids_and_blank_header_fallback(self):
         name = 'json/SCES01762_01.00_956074d6.json'
-        data = b'{"id":"SCES01762","name":"Classic game","version":"01.00"}'
-        row = self.fixture({'hen': {name: data}})[1]['entries'][0]
+        data = b'{"id":"SCES01762","name":"Classic game","version":"01.00","mods":[{"memory":[{}]}]}'
+        record = {'sha256': sha256(data), 'jsonReaderVersion': 2, 'supported': True, 'modCount': 1, 'entryCount': 1}
+        row = self.fixture({'hen': {name: data}}, overrides={'hen/' + name: record})[1]['entries'][0]
         self.assertEqual('SCES01762', row['titleId'])
         self.assertEqual('01.00', row['version'])
         override = {'shnext/' + self.name: {'sha256': sha256(self.data), 'titleId': ' ', 'game': '', 'version': '  '}}

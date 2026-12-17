@@ -4,7 +4,7 @@ Trainer files and a shared PlayStation cover snapshot for Phoenix Trainers.
 
 - `ShnExt` contains the original ShnExt trainer files. File contents are preserved.
 - `Covers` contains JPEG and PNG artwork named by title ID, including titles from this collection and HEN Cheats Collection. Accepted prefixes are CUSA, PPSA, SLUS, SLES, SLPM, SCUS, SLPS and SCES; filenames omit the serial's hyphen.
-- `metadata.json`, when present, supplies verified presentation headers keyed by source and relative filename. Each record is tied to the trainer's SHA256.
+- `metadata.json` supplies presentation headers and JSON validation results keyed by source and relative filename. Each record is tied to the trainer's SHA256.
 
 The cover collection is a snapshot, not a regularly refreshed service. Missing covers must remain eligible for the application's cover lookup: Sony for PS4/PS5, and serial-based collections for PS1/PS2. Some supplied trainer title IDs have no exact matching cover filename, so a repository miss must never disable those fallbacks. Artwork aliases keep the original trainer ID as the filename; they do not change trainer identity or establish console compatibility.
 
@@ -18,7 +18,11 @@ Covers in release packs are limited to 300 pixels on their longest edge. Larger 
 
 The manifest records source commits and each asset's SHA256 and length. The catalogue maps logical filenames to pack entries. Pack and catalogue assets have immutable SHA256 filenames. The release tag identifies catalogue content, so a compression-only toolchain difference does not create another release. Identical content can retain an earlier valid source commit in its published provenance.
 
-Known unsupported payloads are omitted from release packs only when their bytes match a SHA256-bound `supported:false` metadata record. The original source files stay intact. Every omission and reason appears in the release's `build-report.json`, together with merged filename aliases and missing cover IDs. Changed bytes do not inherit an old exclusion. The initial snapshot identified 13 unsupported SHNX version-1 containers and 21 HEN JSON files rejected by the application's section-offset validation.
+Known unsupported payloads are omitted from release packs only when their bytes match a SHA256-bound `supported:false` metadata record. The original source files stay intact. Every omission and reason appears in the release's `build-report.json`, together with merged filename aliases and missing cover IDs. Changed bytes do not inherit an old exclusion.
+
+The build and publication steps require every JSON trainer to pass the Phoenix production reader. Each matching record must have `supported: true` and `jsonReaderVersion: 2`. The publisher compares `modCount` and `entryCount` against the original mod and memory totals, counting a root master as one mod. If a mod is unusable, the reader can mark the entire mod unavailable using its zero-based index in `unavailableMods`. This index refers to `mods` only. At least one complete mod must remain. The build report counts affected trainers and unavailable mods.
+
+When upstream JSON changes, export the pinned inputs with `python tools/build_bundles.py --inventory-only --export-hen <new-directory>`. Refresh the affected records with the production reader and commit the updated metadata. Until validation succeeds, the build stops and the last complete release remains available.
 
 Stable manifest URL:
 
@@ -37,7 +41,7 @@ python tools/build_bundles.py --output dist
 python tools/publish_bundles.py --output dist
 ```
 
-Building downloads a commit-pinned upstream HEN archive and verifies each selected trainer against its Git tree size and blob hash. A cached `commit.json`, `tree.json` and `archive.zip` directory can be supplied with `--hen-input` for offline builds. Build reports list merged aliases and missing cover IDs. This publisher checks transport structure and metadata; trainer execution remains the application's responsibility.
+Building downloads a commit-pinned upstream HEN archive and verifies each selected trainer against its Git tree size and blob hash. A cached `commit.json`, `tree.json` and `archive.zip` directory can be supplied with `--hen-input` for offline builds. Build reports list merged aliases and missing cover IDs. The checks cover transport integrity and JSON import completeness. Compatibility with the running game remains the application's responsibility.
 
 The workflow runs after relevant pushes, on manual request, and every six hours at 01:23, 07:23, 13:23 and 19:23 Asia/Bangkok (UTC cron). Scheduled execution can be delayed by GitHub. It reads current HEN data but never fetches new Sony artwork. Unchanged catalogue content skips publication. A new release stays a draft until all required assets are uploaded, then becomes the latest published generation. An interrupted draft can resume with the same build output; existing assets are verified and never overwritten.
 

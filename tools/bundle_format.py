@@ -8,6 +8,7 @@ import zipfile
 from PIL import Image, ImageOps
 
 SCHEMA = 1
+JSON_READER_VERSION = 2
 MAX_PACK_BYTES = 64 * 1024 * 1024
 MAX_TRAINER_BYTES = 32 * 1024 * 1024
 TITLE_ID = re.compile(r'^[A-Z]{4}[0-9]{5}$', re.IGNORECASE)
@@ -40,12 +41,49 @@ def filename_metadata(path):
     return {'titleId': '', 'game': Path(path).stem, 'version': '', 'author': ''}
 
 
+def load_metadata(repo):
+    path = repo / 'metadata.json'
+    return json.loads(path.read_bytes()) if path.exists() else {}
+
+
+def verified_json(key, data, record):
+    """Check source coverage against the production reader's validation record."""
+    value = json.loads(data.decode('utf-8-sig'))
+    error = 'JSON validation missing or incomplete for ' + key + '. Refresh metadata.json with the production reader.'
+    if (not isinstance(record, dict) or record.get('sha256') != sha256(data) or record.get('supported') is not True
+            or type(record.get('jsonReaderVersion')) is not int or record['jsonReaderVersion'] != JSON_READER_VERSION
+            or type(record.get('modCount')) is not int or type(record.get('entryCount')) is not int):
+        raise ValueError(error)
+    if not isinstance(value, dict) or not isinstance(value.get('mods', []), list):
+        raise ValueError(error)
+    mods = value.get('mods', [])
+    unavailable = record.get('unavailableMods', [])
+    if (not isinstance(unavailable, list) or len(unavailable) >= len(mods)
+            or any(type(i) is not int or not 0 <= i < len(mods) for i in unavailable)
+            or len(set(unavailable)) != len(unavailable)):
+        raise ValueError(error)
+    if len(mods) + ('master' in value) != record['modCount']:
+        raise ValueError(error)
+    entries = 0
+    skipped = set(unavailable)
+    for index, mod in enumerate(mods + ([value['master']] if 'master' in value else [])):
+        memory = mod.get('memory') if isinstance(mod, dict) else None
+        if not isinstance(memory, list):
+            raise ValueError(error)
+        if index not in skipped and (not memory or not all(isinstance(cell, dict) for cell in memory)):
+            raise ValueError(error)
+        entries += len(memory)
+    if entries != record['entryCount']:
+        raise ValueError(error)
+    return value
+
+
 def trainer_metadata(source_id, path, data, overrides):
     result = filename_metadata(path)
+    source_path = source_id + '/' + path
+    override = overrides.get(source_path)
     if Path(path).suffix.lower() == '.json':
-        value = json.loads(data.decode('utf-8-sig'))
-        if not isinstance(value, dict):
-            raise ValueError('Trainer JSON root must be an object: ' + path)
+        value = verified_json(source_path, data, override)
         for target, key in [('game', 'name'), ('titleId', 'id'), ('version', 'version'), ('author', 'author')]:
             if isinstance(value.get(key), str) and value[key].strip():
                 result[target] = value[key].strip()
@@ -55,7 +93,6 @@ def trainer_metadata(source_id, path, data, overrides):
                 result['author'] = ', '.join(item for item in credits if isinstance(item, str))
             elif isinstance(credits, str):
                 result['author'] = credits
-    override = overrides.get(source_id + '/' + path)
     if override and override.get('sha256') == sha256(data):
         for name in result:
             if isinstance(override.get(name), str) and override[name].strip():
@@ -121,6 +158,7 @@ def build(output, trainers, covers, sources, overrides=None):
     output.mkdir(parents=True, exist_ok=True)
     overrides = overrides or {}
     groups, rows, aliases, excluded, paths = {}, [], [], [], set()
+    partial_trainers = unavailable_mods = 0
     for source_id, files in sorted(trainers.items()):
         group, merged = {}, {}
         for entry, data in sorted(files.items()):
@@ -129,6 +167,11 @@ def build(output, trainers, covers, sources, overrides=None):
                 raise ValueError('Invalid trainer size or extension: ' + entry)
             override = overrides.get(source_id + '/' + entry)
             if override and override.get('sha256') == sha256(data) and override.get('supported') is False:
+                if entry.lower().endswith('.json') and (
+                        type(override.get('jsonReaderVersion')) is not int
+                        or override['jsonReaderVersion'] != JSON_READER_VERSION
+                        or not isinstance(override.get('reason'), str) or not override['reason'].strip()):
+                    raise ValueError('JSON validation missing for exclusion: ' + entry)
                 excluded.append({'sourceId': source_id, 'entry': entry, 'sha256': sha256(data),
                                  'reason': override.get('reason', 'Unsupported trainer payload')})
                 continue
@@ -139,6 +182,9 @@ def build(output, trainers, covers, sources, overrides=None):
                 aliases.append({'sourceId': source_id, 'entry': entry, 'canonicalEntry': merged[key]})
                 continue
             merged[key] = entry
+            if entry.lower().endswith('.json') and override.get('unavailableMods'):
+                partial_trainers += 1
+                unavailable_mods += len(override['unavailableMods'])
             logical = Path(entry).name
             if logical.casefold() in paths:
                 logical = '_' + source_id + '/' + entry
@@ -178,6 +224,7 @@ def build(output, trainers, covers, sources, overrides=None):
     (output / 'manifest.json').write_bytes(encoded(manifest))
     report = {'releaseTag': manifest['releaseTag'], 'trainerCount': sum(row['kind'] == 'trainer' for row in rows),
               'coverCount': len(cover_titles), 'aliases': aliases, 'excluded': excluded, 'excludedUnsupportedCount': len(excluded),
+              'partialTrainerCount': partial_trainers, 'unavailableModCount': unavailable_mods,
               'packBytes': sum(pack['length'] for pack in packs),
               'missingCoverTitleIds': sorted({row['titleId'] for row in rows if row['kind'] == 'trainer' and row['titleId']} - cover_titles)}
     (output / 'build-report.json').write_bytes(encoded(report))

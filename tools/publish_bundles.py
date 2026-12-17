@@ -6,9 +6,33 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from bundle_format import MAX_PACK_BYTES, safe_path, sha256
+import zipfile
+from bundle_format import MAX_PACK_BYTES, MAX_TRAINER_BYTES, load_metadata, safe_path, sha256, verified_json
 
 REPOSITORY = 'Pharaoh2k/PSX-Cheats'
+
+
+def check_json_trainers(folder, packs, entries):
+    # The publish command can receive prebuilt assets from an older build.
+    records = load_metadata(Path(__file__).resolve().parents[1])
+    expected = {(row['packId'], row['entry']): row['sha256'] for row in entries
+                if row['kind'] == 'trainer' and row['entry'].lower().endswith('.json')}
+    for pack in packs:
+        if pack['kind'] != 'trainer':
+            continue
+        with zipfile.ZipFile(folder / pack['file']) as archive:
+            for item in archive.infolist():
+                if not item.filename.lower().endswith('.json'):
+                    continue
+                key = pack['sourceId'] + '/' + item.filename
+                if not 0 < item.file_size <= MAX_TRAINER_BYTES:
+                    raise ValueError('Invalid trainer size: ' + key)
+                data = archive.read(item)
+                if expected.pop((pack['id'], item.filename), None) != sha256(data):
+                    raise ValueError('JSON trainer differs from catalogue: ' + key)
+                verified_json(key, data, records.get(key))
+    if expected:
+        raise ValueError('JSON trainers missing from release packs')
 
 
 def checked_assets(folder):
@@ -31,6 +55,7 @@ def checked_assets(folder):
     rows = json.loads((folder / catalog['file']).read_bytes())
     if rows.get('schemaVersion') != 1:
         raise ValueError('Unsupported catalogue')
+    check_json_trainers(folder, manifest['packs'], rows['entries'])
     report = json.loads((folder / 'build-report.json').read_bytes())
     if report['releaseTag'] != manifest['releaseTag']:
         raise ValueError('Build report belongs to another generation')
