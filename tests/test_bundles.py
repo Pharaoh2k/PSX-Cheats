@@ -70,7 +70,8 @@ class BundleTests(unittest.TestCase):
 
     def json_fixture(self):
         name = 'json/CUSA12345_01.00.json'
-        data = b'{"master":{"memory":[{}]},"mods":[{"memory":[{},{}]}]}'
+        data = (b'{"master":{"memory":[{"offset":"10","on":"01"}]},"mods":[{"memory":['
+                b'{"offset":"20","on":"01","off":"00"},{"offset":"30","on":"01","off":"00"}]}]}')
         record = {'sha256': sha256(data), 'jsonReaderVersion': 2, 'supported': True, 'modCount': 2, 'entryCount': 3}
         return name, data, record
 
@@ -94,7 +95,8 @@ class BundleTests(unittest.TestCase):
 
     def test_json_whole_mod_omission_preserves_usable_mods_and_source_bytes(self):
         name, _, record = self.json_fixture()
-        data = b'{"master":{"memory":[{}]},"mods":[{"memory":[]},{"memory":[{}]},{"memory":[{},{}]}]}'
+        data = (b'{"master":{"memory":[{"offset":"10","on":"01"}]},"mods":[{"memory":[]},'
+                b'{"memory":[{"offset":"20","on":"01","off":"00"}]},{"memory":[{},{}]}]}')
         record.update(sha256=sha256(data), modCount=4, entryCount=4, unavailableMods=[0, 2])
         manifest, _, report = self.fixture({'hen': {name: data}}, overrides={'hen/' + name: record})
         self.assertEqual((1, 2), (report['partialTrainerCount'], report['unavailableModCount']))
@@ -144,7 +146,8 @@ class BundleTests(unittest.TestCase):
 
     def test_json_source_keys_and_whole_mod_exclusions(self):
         name, _, record = self.json_fixture()
-        data = (b'\xef\xbb\xbf{"Master":{"MEMORY":[{}]},"Mods":[null,{},{"memory":1},{"Memory":[{}]}]}')
+        data = (b'\xef\xbb\xbf{"Master":{"MEMORY":[{"offset":"10","on":"01"}]},'
+                b'"Mods":[null,{},{"memory":1},{"Memory":[{"offset":"20","on":"01","off":"00"}]}]}')
         record.update(sha256=sha256(data), modCount=5, entryCount=2, unavailableMods=[0, 1, 2])
         records = {'hen/' + name: record}
         self.fixture({'hen': {name: data}}, overrides=records)
@@ -157,11 +160,23 @@ class BundleTests(unittest.TestCase):
 
     def test_json_release_requires_standard_json(self):
         name, data, record = self.json_fixture()
-        for prefix in (b'/*comment*/', b'"key":NaN,', b'"mods":[],'):
+        for prefix in (b'/*comment*/', b'"key":NaN,', b'"mods":[],', b'"name":"\xff",',
+                       b'"extra":{"Foo":1,"foo":2},'):
             raw = b'{' + prefix + data[1:]
             record.update(sha256=sha256(raw))
             with self.subTest(prefix=prefix), self.assertRaises(ValueError):
                 self.fixture({'hen': {name: raw}}, overrides={'hen/' + name: record})
+
+    def test_publish_rejects_case_colliding_logical_paths(self):
+        name, data, record = self.json_fixture()
+        other = name.replace('12345', '12346')
+        records = {'hen/' + key: record for key in (name, other)}
+        manifest, catalogue, report = self.fixture({'hen': {name: data, other: data}}, overrides=records)
+        rows = catalogue['entries']
+        rows[1]['path'] = rows[0]['path'].upper()
+        with patch('publish_bundles.load_metadata', return_value=records):
+            with self.assertRaisesRegex(ValueError, 'Repeated catalogue path'):
+                check_json_trainers(self.output, manifest['packs'], rows, report)
 
     def test_publish_json_catalogue_matches_zip_identity(self):
         name, data, record = self.json_fixture()

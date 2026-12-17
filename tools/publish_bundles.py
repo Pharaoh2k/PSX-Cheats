@@ -25,8 +25,14 @@ def check_json_trainers(folder, packs, entries, report):
         seen.add(key)
         return key
 
+    paths = set()
     for row in entries:
-        logical = row['path'].lower().endswith('.json')
+        path = safe_path(row['path']).casefold()
+        identity = (row['kind'], path)
+        if identity in paths:
+            raise ValueError('Repeated catalogue path: ' + path)
+        paths.add(identity)
+        logical = path.endswith('.json')
         archived = row['entry'].lower().endswith('.json')
         if not (logical or archived):
             continue
