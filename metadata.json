@@ -41,11 +41,6 @@
     "version": "01.08",
     "author": "Talixme"
   },
-  "shnext/AI LIMIT_PPSA27366_01.000.025_Talixme.ShnExt": {
-    "sha256": "d7ee05cb41c0a744abe6a79d4f1fbae6ef9ecbf6ad9363322f3591bc4183bc29",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/ALIENATION_CUSA00062_01.06_Pharaoh2k.ShnExt": {
     "sha256": "81fcf7a64bc99c97230b8723166d888ce87704fc81abac0c3c3b0439f9a9a93a",
     "game": "ALIENATION",
@@ -269,11 +264,6 @@
     "titleId": "PPSA01325",
     "version": "01.200.000",
     "author": "Pharaoh2k"
-  },
-  "shnext/Atelier Marie Remake - The Alchemist of Salburg_PPSA10906_01.000.000_Talixme.ShnExt": {
-    "sha256": "d8c8dbe72d59e63ef2818f7476913e48608f9742299df491fe9042945789b941",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
   },
   "shnext/Atelier Sophie The Alchemist of the Mysterious Book_CUSA05034_01.00_EvilGoku.ShnExt": {
     "sha256": "e413a2047c4e66d64ef522fb8e9059719d5768297b46ac1a9add28c2241363e0",
@@ -569,11 +559,6 @@
     "version": "01.01",
     "author": "Talixme"
   },
-  "shnext/CRYMACHINA_PPSA14427_01.000.008_Talixme.ShnExt": {
-    "sha256": "98934585b5319e3debec90b73615e1fa6a61f7b61530c612a2d76bafa56073a4",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/CULT OF THE LAMB_CUSA32184_01.29_Talixme.ShnExt": {
     "sha256": "5671aa29b61e675c81fce971225ba5245a7436533e3b0d1b8d48c778cbaeb2c8",
     "game": "EP3643-CUSA32184_00-CULTOFTHELAMB000",
@@ -706,11 +691,6 @@
     "titleId": "CUSA10246",
     "version": "01.52",
     "author": "Reddevil82"
-  },
-  "shnext/Commandos - Origins_PPSA14708_01.004.000_Talixme.ShnExt": {
-    "sha256": "d810c8d969efaea45160ae1dc4ce053201d24cf442d96046cd8182c52da77a90",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
   },
   "shnext/Construction-Simulator_CUSA19177_01.13 FW 9.00_Reddevil82.ShnExt": {
     "sha256": "bbb61684f3ee1bcad1863d949eadcfed1dbccd010bda842e7641a55868bdb190",
@@ -1790,11 +1770,6 @@
     "version": "01.02",
     "author": "Molly \u0022LLLCCC\u0022"
   },
-  "shnext/FINAL FANTASY VII REBIRTH_PPSA08666_01.080.000_Talixme.ShnExt": {
-    "sha256": "dbf953038e654c9258df45affc700b462f9869653fa618866b6c54267ce29d53",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/FINAL FANTASY VI_CUSA33838_01.04_Talixme.ShnExt": {
     "sha256": "db46ceee1340705dfa11b6cdc25e73cb05ff67195f5457cb651afd80d9554c53",
     "game": "EP0082-CUSA33838_00-FF6PS4APPEU00001",
@@ -2369,11 +2344,6 @@
     "version": "01.25",
     "author": "Reddevil82"
   },
-  "shnext/Hi-Fi RUSH_PPSA17168_01.004.000_Talixme.ShnExt": {
-    "sha256": "72cb7f4e417f5d5ab6320ebeed25d005f14cd7801ad29eaf033c918d6cf6eea9",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/Hitman - Blood-Money HD_CUSA13612_01.02 FW 9.00_Reddevil82.ShnExt": {
     "sha256": "2af4ca69feb065857a784fffdb62fc6f53a95de56957b926f40845228e3d8cdc",
     "game": "Hitman - Blood Money HD",
@@ -2857,11 +2827,6 @@
     "version": "01.09",
     "author": "Reddevil82"
   },
-  "shnext/Lets Build a Zoo - Dinosaur Island DLC Bundle_PPSA06438_01.001.140_Talixme.ShnExt": {
-    "sha256": "69fc2a949598b939928206a6ba8dac44d5402442e47d0f7ffa0e68e918e7ed91",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/Lies of P_CUSA36847_01.12_CompoteShoes.ShnExt": {
     "sha256": "928ad762b2fdfa47c0ffc01d3e26e9c3e8abd39c9d3d8b2546fb415eaa6c06e4",
     "game": "Lies of P",
@@ -3233,11 +3198,6 @@
     "version": "01.10",
     "author": "jwhy"
   },
-  "shnext/NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS_PPSA06981_01.006.000_Talixme.ShnExt": {
-    "sha256": "e367ef97291a304c81095b521c61826ffe06c91e2b55ca3e3ba606c7c8411e7b",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/NBA Live 19_CUSA11355_01.25_Bapplington.ShnExt": {
     "sha256": "8deae0b512f29414e4d24f84bc64d185b36292976cf4a94c9ac060c6b15d7599",
     "game": "NBALIVE19",
@@ -3427,22 +3387,12 @@
     "version": "01.02",
     "author": "hejran7"
   },
-  "shnext/Nioh 2 Remastered The Complete Edition_PPSA02487_01.027.001_Talixme.ShnExt": {
-    "sha256": "78bc7251a76888251ee46018a88152abb8f0479366036993dd0d79205d1c8388",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/Nioh 3_PPSA32785_01.04_Nimrod.ShnExt": {
     "sha256": "fd29cdc6661bf375e6dc4dfd9a7350dff43b71223189816fec5c076ae7967830",
     "game": "PPSA32785_1.04_NIOH3",
     "titleId": "PPSA32785",
     "version": "1.04",
     "author": "Nimrod"
-  },
-  "shnext/Nioh Remastered - The Complete Edition_PPSA02484_01.023.001_Talixme.ShnExt": {
-    "sha256": "d6239f5b0b77097b86c195b30b84d9248bb3b1bf685bd441988a5fda1d21d815",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
   },
   "shnext/No More Heroes III_CUSA32167_01.03_Molly.ShnExt": {
     "sha256": "4328f3084f72b2e36ff3f2c84c630f1ca9480c12ec6cf8a42aa7979f27c36644",
@@ -4438,11 +4388,6 @@
     "version": "01.02",
     "author": "Reddevil82"
   },
-  "shnext/Sniper Elite - Resistance_PPSA17232_01.010.000_Talixme.ShnExt": {
-    "sha256": "b6553146f383eaf5a9c83b25a53bb4b5d2a39e4ccef68d2385e1a2b0afe04903",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/Sniper GW CONTRACTS_CUSA20373_Fullcodes\uFF08\u6811\u7684\u539F\u7406\uFF09.ShnExt": {
     "sha256": "bc189eb82cb44392d8caaaa1f7f1a33e83192b685ad272ef8d79135afcafb766",
     "game": "EP4321-CUSA20373_00-SGWCONTRACTS2001",
@@ -4786,11 +4731,6 @@
     "version": "01.001.004",
     "author": "Talixme"
   },
-  "shnext/Tales of Berseria Remastered_PPSA22826_01.000.002_Talixme.ShnExt": {
-    "sha256": "877e4c1defb02e1cef2fd711659498d1252f930ae28075bd189e03e4887f2c9a",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
-  },
   "shnext/Tales-of-Symphonia_CUSA29214_01.01_Molly.ShnExt": {
     "sha256": "d85dbbe8cd36175f1c9c2ef3460a7c5a0bfd7b7c12539444230157d64a305208",
     "game": "Tales of Symphonia",
@@ -4846,11 +4786,6 @@
     "titleId": "CUSA00740",
     "version": "01.35",
     "author": "Molly \u0022LLLCCC\u0022"
-  },
-  "shnext/The Caligula Effect - Overdose_PPSA09384_01.000.000_Talixme.ShnExt": {
-    "sha256": "14c93db2e615fc7060b084990f2df35d8669314e24256eb1ec3f6f671e76989a",
-    "supported": false,
-    "reason": "Unsupported SHNEXT container version. (1)"
   },
   "shnext/The Callisto Protocol_CUSA27373_01.23_Dioniso.ShnExt": {
     "sha256": "1a2641553969939b7c17cffcbcb9e04f4bf42820896aef43078099550116a6a1",
