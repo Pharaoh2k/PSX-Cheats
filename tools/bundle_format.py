@@ -46,9 +46,31 @@ def load_metadata(repo):
     return json.loads(path.read_bytes()) if path.exists() else {}
 
 
+def check_json_exclusion(key, digest, reason, record):
+    if (not isinstance(record, dict) or record.get('supported') is not False
+            or type(record.get('jsonReaderVersion')) is not int or record['jsonReaderVersion'] != JSON_READER_VERSION
+            or not re.fullmatch('[0-9a-f]{64}', digest) or record.get('sha256') != digest
+            or not isinstance(reason, str) or not reason.strip() or record.get('reason') != reason):
+        raise ValueError('JSON validation missing for exclusion: ' + key)
+
+
+def json_fields(pairs):
+    fields = {}
+    for name, value in pairs:
+        key = name.lower()
+        if key in fields:
+            raise ValueError('Duplicate trainer JSON property: ' + name)
+        fields[key] = value
+    return fields
+
+
+def invalid_number(token):
+    raise ValueError('Invalid JSON number: ' + token)
+
+
 def verified_json(key, data, record):
     """Check source coverage against the production reader's validation record."""
-    value = json.loads(data.decode('utf-8-sig'))
+    value = json.loads(data.decode('utf-8-sig'), object_pairs_hook=json_fields, parse_constant=invalid_number)
     error = 'JSON validation missing or incomplete for ' + key + '. Refresh metadata.json with the production reader.'
     if (not isinstance(record, dict) or record.get('sha256') != sha256(data) or record.get('supported') is not True
             or type(record.get('jsonReaderVersion')) is not int or record['jsonReaderVersion'] != JSON_READER_VERSION
@@ -68,11 +90,11 @@ def verified_json(key, data, record):
     skipped = set(unavailable)
     for index, mod in enumerate(mods + ([value['master']] if 'master' in value else [])):
         memory = mod.get('memory') if isinstance(mod, dict) else None
-        if not isinstance(memory, list):
+        if index not in skipped and (not isinstance(memory, list) or not memory
+                                     or not all(isinstance(cell, dict) for cell in memory)):
             raise ValueError(error)
-        if index not in skipped and (not memory or not all(isinstance(cell, dict) for cell in memory)):
-            raise ValueError(error)
-        entries += len(memory)
+        if isinstance(memory, list):
+            entries += len(memory)
     if entries != record['entryCount']:
         raise ValueError(error)
     return value
@@ -167,17 +189,15 @@ def build(output, trainers, covers, sources, overrides=None):
                 raise ValueError('Invalid trainer size or extension: ' + entry)
             override = overrides.get(source_id + '/' + entry)
             if override and override.get('sha256') == sha256(data) and override.get('supported') is False:
-                if entry.lower().endswith('.json') and (
-                        type(override.get('jsonReaderVersion')) is not int
-                        or override['jsonReaderVersion'] != JSON_READER_VERSION
-                        or not isinstance(override.get('reason'), str) or not override['reason'].strip()):
-                    raise ValueError('JSON validation missing for exclusion: ' + entry)
+                if entry.lower().endswith('.json'):
+                    check_json_exclusion(source_id + '/' + entry, sha256(data), override.get('reason'), override)
                 excluded.append({'sourceId': source_id, 'entry': entry, 'sha256': sha256(data),
                                  'reason': override.get('reason', 'Unsupported trainer payload')})
                 continue
             header = trainer_metadata(source_id, entry, data, overrides)
             filename_header = filename_metadata(entry)
-            key = (sha256(data), filename_header['titleId'], filename_header['version'].casefold())
+            key = (sha256(data), filename_header['titleId'], filename_header['version'].casefold(),
+                   entry.lower().endswith('.json'))
             if filename_header['titleId'] and key in merged:
                 aliases.append({'sourceId': source_id, 'entry': entry, 'canonicalEntry': merged[key]})
                 continue

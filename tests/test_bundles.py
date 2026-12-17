@@ -12,7 +12,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from bundle_format import build, filename_metadata, safe_path, sha256, thumbnail, zip_bytes
 from build_bundles import load_hen
-from publish_bundles import checked_assets, verify_repository, main as publish
+from publish_bundles import check_json_trainers, checked_assets, verify_repository, main as publish
 
 
 class BundleTests(unittest.TestCase):
@@ -141,6 +141,59 @@ class BundleTests(unittest.TestCase):
             record['entryCount'] -= 1
             with self.assertRaisesRegex(ValueError, 'JSON validation'):
                 checked_assets(self.output)
+
+    def test_json_source_keys_and_whole_mod_exclusions(self):
+        name, _, record = self.json_fixture()
+        data = (b'\xef\xbb\xbf{"Master":{"MEMORY":[{}]},"Mods":[null,{},{"memory":1},{"Memory":[{}]}]}')
+        record.update(sha256=sha256(data), modCount=5, entryCount=2, unavailableMods=[0, 1, 2])
+        records = {'hen/' + name: record}
+        self.fixture({'hen': {name: data}}, overrides=records)
+        with patch('publish_bundles.load_metadata', return_value=records):
+            checked_assets(self.output)
+        for missing in range(3):
+            record['unavailableMods'] = [i for i in range(3) if i != missing]
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, 'JSON validation'):
+                self.fixture({'hen': {name: data}}, overrides=records)
+
+    def test_json_release_requires_standard_json(self):
+        name, data, record = self.json_fixture()
+        for prefix in (b'/*comment*/', b'"key":NaN,', b'"mods":[],'):
+            raw = b'{' + prefix + data[1:]
+            record.update(sha256=sha256(raw))
+            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+                self.fixture({'hen': {name: raw}}, overrides={'hen/' + name: record})
+
+    def test_publish_json_catalogue_matches_zip_identity(self):
+        name, data, record = self.json_fixture()
+        records = {'hen/' + name: record}
+        manifest, catalogue, report = self.fixture({'hen': {name: data}}, overrides=records)
+        row = catalogue['entries'][0]
+        with patch('publish_bundles.load_metadata', return_value=records):
+            for rows in ([row, row], [{**row, 'sourceId': 'another'}], [{**row, 'length': 1}],
+                         [{**row, 'entry': 'old.shn'}], [{**row, 'path': 'old.shn'}]):
+                with self.subTest(rows=rows), self.assertRaises(ValueError):
+                    check_json_trainers(self.output, manifest['packs'], rows, report)
+
+    def test_publish_rechecks_report_against_current_json_validation(self):
+        name, data, record = self.json_fixture()
+        alias, excluded = name.replace('.json', '_copy.json'), 'json/empty.json'
+        records = {'hen/' + name: record, 'hen/' + alias: record.copy(),
+                   'hen/' + excluded: {'sha256': sha256(b'{}'), 'supported': False,
+                                       'jsonReaderVersion': 2, 'reason': 'No mods'}}
+        self.fixture({'hen': {name: data, alias: data, excluded: b'{}'}}, overrides=records)
+        with patch('publish_bundles.load_metadata', return_value=records):
+            checked_assets(self.output)
+            for key, change in ((excluded, {'supported': True}), (excluded, {'jsonReaderVersion': 1}),
+                                (excluded, {'reason': 'Changed'}), (excluded, {'sha256': '0' * 64}),
+                                (alias, {'sha256': '1' * 64}), (alias, {'entryCount': 1})):
+                with self.subTest(key=key, change=change), patch.dict(records['hen/' + key], change), self.assertRaises(ValueError):
+                    checked_assets(self.output)
+            path = self.output / 'build-report.json'
+            report = json.loads(path.read_bytes())
+            for count in ('partialTrainerCount', 'unavailableModCount'):
+                path.write_text(json.dumps({**report, count: 1}))
+                with self.subTest(count=count), self.assertRaises(ValueError):
+                    checked_assets(self.output)
 
     def test_legacy_sony_ids_and_blank_header_fallback(self):
         name = 'json/SCES01762_01.00_956074d6.json'

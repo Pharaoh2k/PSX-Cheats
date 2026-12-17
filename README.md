@@ -22,6 +22,8 @@ Known unsupported payloads are omitted from release packs only when their bytes 
 
 The build and publication steps require every JSON trainer to pass the Phoenix production reader. Each matching record must have `supported: true` and `jsonReaderVersion: 2`. The publisher compares `modCount` and `entryCount` against the original mod and memory totals, counting a root master as one mod. If a mod is unusable, the reader can mark the entire mod unavailable using its zero-based index in `unavailableMods`. This index refers to `mods` only. At least one complete mod must remain. The build report counts affected trainers and unavailable mods.
 
+Use standard UTF-8 JSON with unique property names. A leading UTF-8 BOM is accepted. The publisher reads field names case-insensitively. Missing or non-array memory counts as zero entries only when that mod is explicitly marked unavailable. Before upload, the publisher rechecks packed JSON against the catalogue and current metadata, including aliases, exclusion reasons and both totals.
+
 When upstream JSON changes, export the pinned inputs with `python tools/build_bundles.py --inventory-only --export-hen <new-directory>`. Refresh the affected records with the production reader and commit the updated metadata. Until validation succeeds, the build stops and the last complete release remains available.
 
 Stable manifest URL:
