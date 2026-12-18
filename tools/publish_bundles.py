@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import zipfile
 from bundle_format import (MAX_PACK_BYTES, MAX_TRAINER_BYTES, check_json_exclusion,
-                           load_metadata, safe_path, sha256, verified_json)
+                           load_metadata, resolve_json_validation, safe_path, sha256)
 
 REPOSITORY = 'Pharaoh2k/PSX-Cheats'
 
@@ -44,7 +44,14 @@ def check_json_trainers(folder, packs, entries, report):
     for row in report['excluded']:
         if row['entry'].lower().endswith('.json'):
             key = unique_key(row)
-            check_json_exclusion(key, row['sha256'], row['reason'], records.get(key))
+            digest = row.get('sha256')
+            reason = row.get('reason')
+            if (not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)
+                    or not isinstance(reason, str) or not reason.strip()):
+                raise ValueError('JSON validation missing for exclusion: ' + key)
+            record = records.get(key)
+            if isinstance(record, dict) and record.get('sha256') == digest:
+                check_json_exclusion(key, digest, reason, record)
     for row in report['aliases']:
         if row['entry'].lower().endswith('.json') or row['canonicalEntry'].lower().endswith('.json'):
             if not row['entry'].lower().endswith('.json'):
@@ -68,12 +75,16 @@ def check_json_trainers(folder, packs, entries, report):
                 data = archive.read(item)
                 if row['sha256'] != sha256(data):
                     raise ValueError('JSON trainer hash mismatch: ' + key)
-                verified_json(key, data, records.get(key))
+                _, validation = resolve_json_validation(key, data, records.get(key))
+                if validation['supported'] is not True:
+                    raise ValueError('JSON validation failed for ' + key + ': ' + validation['reason'])
                 for alias in aliases.pop(key, []):
-                    verified_json(alias, data, records.get(alias))
-                if records[key].get('unavailableMods'):
+                    _, alias_validation = resolve_json_validation(alias, data, records.get(alias))
+                    if alias_validation['supported'] is not True:
+                        raise ValueError('JSON validation failed for ' + alias + ': ' + alias_validation['reason'])
+                if validation.get('unavailableMods'):
                     partial_trainers += 1
-                    unavailable_mods += len(records[key]['unavailableMods'])
+                    unavailable_mods += len(validation['unavailableMods'])
     if expected or aliases:
         raise ValueError('JSON trainers missing from release packs')
     for field, count in [('partialTrainerCount', partial_trainers), ('unavailableModCount', unavailable_mods)]:

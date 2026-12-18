@@ -75,23 +75,32 @@ class BundleTests(unittest.TestCase):
         record = {'sha256': sha256(data), 'jsonReaderVersion': 2, 'supported': True, 'modCount': 2, 'entryCount': 3}
         return name, data, record
 
-    def test_json_requires_current_hash_and_complete_reader_result(self):
+    def test_json_requires_complete_matching_record_and_validates_unrecorded_json(self):
         name, data, record = self.json_fixture()
-        for change in ({'supported': 1}, {'sha256': '0' * 64}, {'jsonReaderVersion': 1}, {'jsonReaderVersion': 2.0},
+        for change in ({'supported': 1}, {'jsonReaderVersion': 1}, {'jsonReaderVersion': 2.0},
                        {'modCount': 1}, {'entryCount': 2}, {'entryCount': 4}, {'entryCount': 0}, {'entryCount': 3.0}):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'JSON validation'):
                 self.fixture({'hen': {name: data}}, overrides={'hen/' + name: {**record, **change}})
-        for key in record:
+        for key in ('jsonReaderVersion', 'supported', 'modCount', 'entryCount'):
             incomplete = {field: value for field, value in record.items() if field != key}
             with self.subTest(missing=key), self.assertRaisesRegex(ValueError, 'JSON validation'):
                 self.fixture({'hen': {name: data}}, overrides={'hen/' + name: incomplete})
         self.assertFalse((self.output / 'manifest.json').exists())
+        # Unrecorded or updated upstream JSON validates directly against v2 rules.
+        for overrides in ({}, {'hen/' + name: {**record, 'sha256': '0' * 64}}):
+            with self.subTest(overrides=bool(overrides)):
+                _, catalogue, report = self.fixture({'hen': {name: data}}, overrides=overrides)
+                self.assertEqual(1, len(catalogue['entries']))
+                self.assertEqual([], report['excluded'])
 
     def test_json_empty_mod_cannot_be_counted_as_valid(self):
         name, _, record = self.json_fixture()
         data = b'{"mods":[{"memory":[]},{"memory":[{},{},{}]}]}'
         with self.assertRaisesRegex(ValueError, 'JSON validation'):
             self.fixture({'hen': {name: data}}, overrides={'hen/' + name: {**record, 'sha256': sha256(data)}})
+        _, catalogue, report = self.fixture({'hen': {name: data}})
+        self.assertEqual([], catalogue['entries'])
+        self.assertEqual(1, len(report['excluded']))
 
     def test_json_whole_mod_omission_preserves_usable_mods_and_source_bytes(self):
         name, _, record = self.json_fixture()
@@ -103,21 +112,32 @@ class BundleTests(unittest.TestCase):
         self.assertEqual([], report['excluded'])
         with zipfile.ZipFile(self.output / manifest['packs'][0]['file']) as archive:
             self.assertEqual(data, archive.read(name))
+        # Also works without a pre-existing metadata.json record.
+        _, _, dynamic_report = self.fixture({'hen': {name: data}})
+        self.assertEqual((1, 2), (dynamic_report['partialTrainerCount'], dynamic_report['unavailableModCount']))
         for unavailable in ([0, 0], [-1, 0], [0, 3], [0, True], [0, 1.0], [0, 1, 2], [2], None):
             with self.subTest(unavailable=unavailable), self.assertRaisesRegex(ValueError, 'JSON validation'):
                 self.fixture({'hen': {name: data}}, overrides={'hen/' + name: {**record, 'unavailableMods': unavailable}})
 
     def test_json_cannot_skip_a_malformed_master(self):
         name, _, record = self.json_fixture()
-        data = b'{"master":{"memory":[]},"mods":[{"memory":[{}]},{"memory":[{}]}]}'
+        data = b'{"master":{"memory":[]},"mods":[{"memory":[{"offset":"20","on":"01","off":"00"}]},{"memory":[{"offset":"30","on":"01","off":"00"}]}]}'
         record.update(sha256=sha256(data), modCount=3, entryCount=2, unavailableMods=[0])
         with self.assertRaisesRegex(ValueError, 'JSON validation'):
             self.fixture({'hen': {name: data}}, overrides={'hen/' + name: record})
+        _, catalogue, report = self.fixture({'hen': {name: data}})
+        self.assertEqual([], catalogue['entries'])
+        self.assertIn('Invalid master code.', report['excluded'][0]['reason'])
 
-    def test_json_alias_needs_its_own_validation(self):
+    def test_json_alias_validates_directly_and_rejects_bad_matching_record(self):
         name, data, record = self.json_fixture()
+        alias = 'json/CUSA12345_01.00_alt.JSON'
+        _, catalogue, report = self.fixture({'hen': {name: data, alias: data}}, overrides={'hen/' + name: record})
+        self.assertEqual(1, len(catalogue['entries']))
+        self.assertEqual(1, len(report['aliases']))
         with self.assertRaisesRegex(ValueError, 'JSON validation'):
-            self.fixture({'hen': {name: data, 'json/CUSA12345_01.00_alt.JSON': data}}, overrides={'hen/' + name: record})
+            self.fixture({'hen': {name: data, alias: data}},
+                         overrides={'hen/' + name: record, 'hen/' + alias: {**record, 'entryCount': 1}})
 
     def test_json_known_unsupported_exclusion_expires_on_change(self):
         name, data, record = self.json_fixture()
@@ -125,8 +145,10 @@ class BundleTests(unittest.TestCase):
         _, catalogue, report = self.fixture({'hen': {name: data}}, overrides=records)
         self.assertEqual([], catalogue['entries'])
         self.assertEqual('No usable mods', report['excluded'][0]['reason'])
-        with self.assertRaisesRegex(ValueError, 'JSON validation'):
-            self.fixture({'hen': {name: data + b' '}}, overrides=records)
+        # Changed bytes expire the old exclusion and revalidate directly.
+        _, changed_catalogue, changed_report = self.fixture({'hen': {name: data + b' '}}, overrides=records)
+        self.assertEqual(1, len(changed_catalogue['entries']))
+        self.assertEqual([], changed_report['excluded'])
         records['hen/' + name]['jsonReaderVersion'] = 1
         with self.assertRaisesRegex(ValueError, 'JSON validation'):
             self.fixture({'hen': {name: data}}, overrides=records)
@@ -161,11 +183,51 @@ class BundleTests(unittest.TestCase):
     def test_json_release_requires_standard_json(self):
         name, data, record = self.json_fixture()
         for prefix in (b'/*comment*/', b'"key":NaN,', b'"mods":[],', b'"name":"\xff",',
-                       b'"extra":{"Foo":1,"foo":2},'):
+                       b'"name":"\\uD800",', b'"extra":{"Foo":1,"foo":2},'):
             raw = b'{' + prefix + data[1:]
             record.update(sha256=sha256(raw))
             with self.subTest(prefix=prefix), self.assertRaises(ValueError):
                 self.fixture({'hen': {name: raw}}, overrides={'hen/' + name: record})
+            with self.subTest(unrecorded=prefix):
+                _, catalogue, report = self.fixture({'hen': {name: raw}})
+                self.assertEqual([], catalogue['entries'])
+                self.assertEqual(1, len(report['excluded']))
+
+    def test_json_v2_format_rules_for_unrecorded_upstream_files(self):
+        # Toolbox absolute convention (hint: null + offset >= 0x400000), explicit absolute: false,
+        # hex separators, logical section metadata, overflow, and restore-value mismatch.
+        toolbox_ok = (b'{"name":"Game","id":"CUSA12345","version":"01.00","mods":['
+                      b'{"hint":null,"memory":[{"offset":"400010","on":"90-90","off":"01 02"}]}]}')
+        toolbox_low = (b'{"name":"Game","id":"CUSA12345","version":"01.00","mods":['
+                       b'{"hint":null,"memory":[{"offset":"10","on":"90","off":"01"}]}]}')
+        explicit_abs_bad = (b'{"mods":[{"memory":[{"offset":"100","absolute":true,"on":"01","off":"00"}]}]}')
+        conflict_abs = (b'{"mods":[{"memory":[{"offset":"400100","section":"0","absolute":true,"on":"01","off":"00"}]}]}')
+        overflow = (b'{"mods":[{"memory":[{"offset":"FFFFFFFFFFFFFFFF","on":"01","off":"00"}]}]}')
+        logical_ok = (b'{"mods":[{"memory":[{"offset":"10","section":"1","sectionOffset":"20",'
+                      b'"sectionName":"data","sectionProtection":"3","logicalOffset":"20","on":"01,02","off":"00,00"}]}]}')
+        logical_bad = (b'{"mods":[{"memory":[{"offset":"10","section":"0","sectionOffset":"20",'
+                       b'"sectionName":"data","sectionProtection":"3","logicalOffset":"20","on":"01","off":"00"}]}]}')
+        restore_mismatch = (b'{"mods":[{"memory":[{"offset":"10","on":"0102","off":"00"}]}]}')
+        master_bad_off = (b'{"master":{"memory":[{"offset":"10","on":"01","off":"bad"}]},'
+                          b'"mods":[{"memory":[{"offset":"20","on":"01","off":"00"}]}]}')
+
+        for label, payload in (('toolbox_ok', toolbox_ok), ('toolbox_low', toolbox_low), ('logical_ok', logical_ok)):
+            with self.subTest(supported=label):
+                _, catalogue, report = self.fixture({'hen': {'json/CUSA12345_01.00.json': payload}})
+                self.assertEqual(1, len(catalogue['entries']))
+                self.assertEqual([], report['excluded'])
+                with patch('publish_bundles.load_metadata', return_value={}):
+                    checked_assets(self.output)
+
+        for label, payload in (('explicit_abs_bad', explicit_abs_bad), ('conflict_abs', conflict_abs),
+                               ('overflow', overflow), ('logical_bad', logical_bad),
+                               ('restore_mismatch', restore_mismatch), ('master_bad_off', master_bad_off)):
+            with self.subTest(excluded=label):
+                _, catalogue, report = self.fixture({'hen': {'json/CUSA12345_01.00.json': payload}})
+                self.assertEqual([], catalogue['entries'])
+                self.assertEqual(1, len(report['excluded']))
+                with patch('publish_bundles.load_metadata', return_value={}):
+                    checked_assets(self.output)
 
     def test_publish_rejects_case_colliding_logical_paths(self):
         name, data, record = self.json_fixture()
@@ -199,8 +261,7 @@ class BundleTests(unittest.TestCase):
         with patch('publish_bundles.load_metadata', return_value=records):
             checked_assets(self.output)
             for key, change in ((excluded, {'supported': True}), (excluded, {'jsonReaderVersion': 1}),
-                                (excluded, {'reason': 'Changed'}), (excluded, {'sha256': '0' * 64}),
-                                (alias, {'sha256': '1' * 64}), (alias, {'entryCount': 1})):
+                                (excluded, {'reason': 'Changed'}), (alias, {'entryCount': 1})):
                 with self.subTest(key=key, change=change), patch.dict(records['hen/' + key], change), self.assertRaises(ValueError):
                     checked_assets(self.output)
             path = self.output / 'build-report.json'
@@ -212,7 +273,7 @@ class BundleTests(unittest.TestCase):
 
     def test_legacy_sony_ids_and_blank_header_fallback(self):
         name = 'json/SCES01762_01.00_956074d6.json'
-        data = b'{"id":"SCES01762","name":"Classic game","version":"01.00","mods":[{"memory":[{}]}]}'
+        data = b'{"id":"SCES01762","name":"Classic game","version":"01.00","mods":[{"memory":[{"offset":"10","on":"01","off":"00"}]}]}'
         record = {'sha256': sha256(data), 'jsonReaderVersion': 2, 'supported': True, 'modCount': 1, 'entryCount': 1}
         row = self.fixture({'hen': {name: data}}, overrides={'hen/' + name: record})[1]['entries'][0]
         self.assertEqual('SCES01762', row['titleId'])
@@ -318,9 +379,24 @@ class BundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Asset bytes differ'):
             checked_assets(self.output)
 
-    def test_invalid_json_trainer_stops_build(self):
-        with self.assertRaises(json.JSONDecodeError):
-            self.fixture({'hen': {'CUSA12345_01.00.json': b'not json'}})
+    def test_invalid_json_trainer_is_excluded_and_cannot_be_published(self):
+        name = 'json/CUSA12345_01.00.json'
+        _, catalogue, report = self.fixture({'hen': {name: b'not json'}})
+        self.assertEqual([], catalogue['entries'])
+        self.assertEqual(1, len(report['excluded']))
+        self.assertEqual(name, report['excluded'][0]['entry'])
+        # Even if a prebuilt pack smuggles invalid JSON, publication rejects it.
+        valid_name, valid_data, record = self.json_fixture()
+        manifest, catalogue, report = self.fixture({'hen': {valid_name: valid_data}}, overrides={'hen/' + valid_name: record})
+        bad_bytes = b'not json'
+        pack_path = self.output / manifest['packs'][0]['file']
+        pack_path.write_bytes(zip_bytes({valid_name: bad_bytes}))
+        rows = catalogue['entries']
+        rows[0]['length'] = len(bad_bytes)
+        rows[0]['sha256'] = sha256(bad_bytes)
+        with patch('publish_bundles.load_metadata', return_value={}):
+            with self.assertRaisesRegex(ValueError, 'JSON validation'):
+                check_json_trainers(self.output, manifest['packs'], rows, report)
 
     def hen_inputs(self, bad_hash=False):
         folder = self.root / 'hen'

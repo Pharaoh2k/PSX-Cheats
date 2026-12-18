@@ -6,9 +6,10 @@ from pathlib import Path
 import re
 import zipfile
 from PIL import Image, ImageOps
+from json_validator import (JSON_READER_VERSION, invalid_number, json_fields,
+                            parse_standard_json, validate_json_trainer)
 
 SCHEMA = 1
-JSON_READER_VERSION = 2
 MAX_PACK_BYTES = 64 * 1024 * 1024
 MAX_TRAINER_BYTES = 32 * 1024 * 1024
 TITLE_ID = re.compile(r'^[A-Z]{4}[0-9]{5}$', re.IGNORECASE)
@@ -54,58 +55,53 @@ def check_json_exclusion(key, digest, reason, record):
         raise ValueError('JSON validation missing for exclusion: ' + key)
 
 
-def json_fields(pairs):
-    fields = {}
-    for name, value in pairs:
-        key = name.lower()
-        if key in fields:
-            raise ValueError('Duplicate trainer JSON property: ' + name)
-        fields[key] = value
-    return fields
+def check_json_record(key, digest, result, record):
+    """Cross-check a SHA256-matched metadata.json record against v2 validation."""
+    error = 'JSON validation missing or incomplete for ' + key + '. Refresh metadata.json or fix the record.'
+    if not isinstance(record, dict) or record.get('sha256') != digest:
+        return result
+    if record.get('supported') is False:
+        check_json_exclusion(key, digest, record.get('reason'), record)
+        return {'supported': False, 'jsonReaderVersion': JSON_READER_VERSION, 'reason': record['reason']}
+    if (result['supported'] is not True or record.get('supported') is not True
+            or type(record.get('jsonReaderVersion')) is not int or record['jsonReaderVersion'] != JSON_READER_VERSION
+            or type(record.get('modCount')) is not int or record['modCount'] != result['modCount']
+            or type(record.get('entryCount')) is not int or record['entryCount'] != result['entryCount']):
+        raise ValueError(error)
+    expected_unavailable = result.get('unavailableMods', [])
+    if 'unavailableMods' in record:
+        unavailable = record['unavailableMods']
+        if (not isinstance(unavailable, list)
+                or any(type(i) is not int for i in unavailable)
+                or unavailable != expected_unavailable):
+            raise ValueError(error)
+    elif expected_unavailable:
+        raise ValueError(error)
+    return result
 
 
-def invalid_number(token):
-    raise ValueError('Invalid JSON number: ' + token)
+def resolve_json_validation(key, data, record):
+    """Validate raw JSON trainer bytes with v2 rules and cross-check any SHA256-matched record."""
+    value, result = validate_json_trainer(data)
+    digest = sha256(data)
+    resolved = check_json_record(key, digest, result, record)
+    return (value if resolved['supported'] else None), resolved
 
 
 def verified_json(key, data, record):
-    """Check source coverage against the production reader's validation record."""
-    value = json.loads(data.decode('utf-8-sig'), object_pairs_hook=json_fields, parse_constant=invalid_number)
-    error = 'JSON validation missing or incomplete for ' + key + '. Refresh metadata.json with the production reader.'
-    if (not isinstance(record, dict) or record.get('sha256') != sha256(data) or record.get('supported') is not True
-            or type(record.get('jsonReaderVersion')) is not int or record['jsonReaderVersion'] != JSON_READER_VERSION
-            or type(record.get('modCount')) is not int or type(record.get('entryCount')) is not int):
-        raise ValueError(error)
-    if not isinstance(value, dict) or not isinstance(value.get('mods', []), list):
-        raise ValueError(error)
-    mods = value.get('mods', [])
-    unavailable = record.get('unavailableMods', [])
-    if (not isinstance(unavailable, list) or len(unavailable) >= len(mods)
-            or any(type(i) is not int or not 0 <= i < len(mods) for i in unavailable)
-            or len(set(unavailable)) != len(unavailable)):
-        raise ValueError(error)
-    if len(mods) + ('master' in value) != record['modCount']:
-        raise ValueError(error)
-    entries = 0
-    skipped = set(unavailable)
-    for index, mod in enumerate(mods + ([value['master']] if 'master' in value else [])):
-        memory = mod.get('memory') if isinstance(mod, dict) else None
-        if index not in skipped and (not isinstance(memory, list) or not memory
-                                     or not all(isinstance(cell, dict) for cell in memory)):
-            raise ValueError(error)
-        if isinstance(memory, list):
-            entries += len(memory)
-    if entries != record['entryCount']:
-        raise ValueError(error)
+    """Validate a supported JSON trainer against v2 rules and any matching metadata record."""
+    value, resolved = resolve_json_validation(key, data, record)
+    if resolved['supported'] is not True:
+        raise ValueError('JSON validation failed for ' + key + ': ' + resolved['reason'])
     return value
 
 
-def trainer_metadata(source_id, path, data, overrides):
+def trainer_metadata(source_id, path, data, overrides, parsed_json=None):
     result = filename_metadata(path)
     source_path = source_id + '/' + path
     override = overrides.get(source_path)
     if Path(path).suffix.lower() == '.json':
-        value = verified_json(source_path, data, override)
+        value = parsed_json if parsed_json is not None else verified_json(source_path, data, override)
         for target, key in [('game', 'name'), ('titleId', 'id'), ('version', 'version'), ('author', 'author')]:
             if isinstance(value.get(key), str) and value[key].strip():
                 result[target] = value[key].strip()
@@ -187,24 +183,33 @@ def build(output, trainers, covers, sources, overrides=None):
             safe_path(entry)
             if not 0 < len(data) <= MAX_TRAINER_BYTES or Path(entry).suffix.lower() not in LOADABLE:
                 raise ValueError('Invalid trainer size or extension: ' + entry)
-            override = overrides.get(source_id + '/' + entry)
-            if override and override.get('sha256') == sha256(data) and override.get('supported') is False:
-                if entry.lower().endswith('.json'):
-                    check_json_exclusion(source_id + '/' + entry, sha256(data), override.get('reason'), override)
-                excluded.append({'sourceId': source_id, 'entry': entry, 'sha256': sha256(data),
-                                 'reason': override.get('reason', 'Unsupported trainer payload')})
-                continue
-            header = trainer_metadata(source_id, entry, data, overrides)
+            source_path = source_id + '/' + entry
+            override = overrides.get(source_path)
+            digest = sha256(data)
+            if entry.lower().endswith('.json'):
+                parsed_json, validation = resolve_json_validation(source_path, data, override)
+                if validation['supported'] is False:
+                    excluded.append({'sourceId': source_id, 'entry': entry, 'sha256': digest,
+                                     'reason': validation['reason']})
+                    continue
+                header = trainer_metadata(source_id, entry, data, overrides, parsed_json=parsed_json)
+            else:
+                if override and override.get('sha256') == digest and override.get('supported') is False:
+                    excluded.append({'sourceId': source_id, 'entry': entry, 'sha256': digest,
+                                     'reason': override.get('reason', 'Unsupported trainer payload')})
+                    continue
+                validation = None
+                header = trainer_metadata(source_id, entry, data, overrides)
             filename_header = filename_metadata(entry)
-            key = (sha256(data), filename_header['titleId'], filename_header['version'].casefold(),
+            key = (digest, filename_header['titleId'], filename_header['version'].casefold(),
                    entry.lower().endswith('.json'))
             if filename_header['titleId'] and key in merged:
                 aliases.append({'sourceId': source_id, 'entry': entry, 'canonicalEntry': merged[key]})
                 continue
             merged[key] = entry
-            if entry.lower().endswith('.json') and override.get('unavailableMods'):
+            if validation and validation.get('unavailableMods'):
                 partial_trainers += 1
-                unavailable_mods += len(override['unavailableMods'])
+                unavailable_mods += len(validation['unavailableMods'])
             logical = Path(entry).name
             if logical.casefold() in paths:
                 logical = '_' + source_id + '/' + entry
